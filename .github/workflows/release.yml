@@ -102,3 +102,97 @@ jobs:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
         run: python3 "$TOOLS/scripts/release.py" publish
+
+  # `@claude notes` commented on the release pull request by a member: Claude Code writes the patch
+  # and deployment notes into their own block of the body (the workflow's own block stays as it is).
+  notes:
+    if: >-
+      github.event_name == 'issue_comment'
+      && github.event.issue.pull_request
+      && startsWith(github.event.comment.body, '@claude notes')
+      && contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    concurrency:
+      group: release-notes-${{ github.repository }}
+      cancel-in-progress: true
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR_NUMBER: ${{ github.event.issue.number }}
+      NOTES_FILE: ${{ github.workspace }}/release-notes.md
+    steps:
+      - name: Only the release pull request, only with an API key
+        env:
+          HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+        run: |
+          base=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" -q .base.ref)
+          if [ "$base" != "release" ]; then echo "::notice ::#$PR_NUMBER is not the release pull request: nothing to do."; exit 1; fi
+          if [ "$HAS_KEY" != "true" ]; then echo "::error ::Add ANTHROPIC_API_KEY as an organization secret (and pass secrets: inherit)."; exit 1; fi
+          gh api -X POST "repos/$GITHUB_REPOSITORY/issues/comments/${{ github.event.comment.id }}/reactions" -f content=eyes > /dev/null
+          echo "TITLE=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" -q .title)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.base }}
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          repository: PrimarisPlatform/.github
+          ref: main
+          path: .release-tools
+          sparse-checkout: scripts
+      - uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ github.token }}
+          claude_args: |
+            --model claude-sonnet-5-5
+            --max-turns 40
+            --allowedTools "Read,Grep,Glob,Write,Edit(release-notes.md),Bash(git log:*),Bash(git diff:*),Bash(git show:*),Bash(git merge-tree:*),Bash(gh pr view:*),Bash(gh pr list:*)"
+          prompt: |
+            You write the release notes for ${{ github.repository }} pull request #${{ github.event.issue.number }},
+            "${{ env.TITLE }}": it merges `${{ inputs.base }}` into `release`. Write them to `release-notes.md` at the
+            repository root, and change nothing else. Read the pull request first (`gh pr view ${{ github.event.issue.number }}`):
+            its block between `release-bot` markers lists the pull requests and direct commits that ship.
+
+            Find what ships: `git log --no-merges --cherry-pick --right-only origin/release...origin/${{ inputs.base }}`, and
+            `gh pr view <n>` for each pull request listed. Find what deploying needs:
+            - Migrations (`git diff --name-only origin/release...origin/${{ inputs.base }} | grep Migrations`): read each `Up()`,
+              call out anything that can fail on production data (unique indexes, NOT NULL columns, dropped columns) and
+              give the SQL that checks for it beforehand.
+            - In core: the API (`Dockerfile`) and Payments.Api (`Dockerfile.payments`); Payments needs a deploy when
+              `Payments.Api/`, `Payments.Infra/` or the shared `Core/`, `Application/`, `Infra/`, `API.Shared/` changed.
+            - New configuration keys (`Configuration["..."]`, appsettings) and environment variables (`process.env.X`).
+            - Lockfile or runtime (`.node-version`, Dockerfile) changes.
+            - Calls to core endpoints that only a newer core has: then core deploys first.
+            - In the hub: notes in `content/whats-new/next/` (the workflow dates them on merge; deploy after it finishes).
+
+            Write exactly this shape, in English, leaving out empty groups:
+
+            # <title>: <repo name without the my-flixy- prefix, capitalised>
+
+            <Deploy order in one line, or "No ordering with other repos.">
+
+            ## Patch notes
+            **New**
+            - **<Feature name>:** what it does for the tenant or student, one or two sentences. (#PR)
+            **Improved** / **Fixed** / **Security** in the same style.
+
+            ## Deployment
+            - Migrations and their pre-deploy checks, new configuration or "No new environment variables.", anything
+              an operator must do.
+
+            Rules: describe the effect for tenants and students, not the code (technical anchors only when an operator
+            needs them). End every line with its PR number, or the short sha for a direct commit. One line per feature,
+            however many commits. Leave out merge commits, release-workflow and notes-only changes unless they matter at
+            deploy time. Be concrete about risk. Do not invent anything you did not read.
+      - name: Put the notes into the pull request
+        run: python3 "${{ github.workspace }}/.release-tools/scripts/release.py" notes
+      - name: Say how it went
+        if: always()
+        run: |
+          if [ "${{ job.status }}" = "success" ]; then content=rocket; else content=confused; fi
+          gh api -X POST "repos/$GITHUB_REPOSITORY/issues/comments/${{ github.event.comment.id }}/reactions" -f content=$content > /dev/null || true
