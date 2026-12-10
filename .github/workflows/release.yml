@@ -1,0 +1,104 @@
+# Label-driven releases, shared by every Primaris app repo. How it works and how to adopt it: README.md
+# in this folder. The logic lives in scripts/release.py, checked out next to the caller's code.
+name: Release
+
+on:
+  workflow_call:
+    inputs:
+      base:
+        description: Branch pull requests merge into; the release pull request comes from it.
+        type: string
+        default: main
+      initial-version:
+        description: Version of a repo's first release, used while it has no vX.Y.Z tag yet.
+        type: string
+        default: 1.5.0
+      whats-new-dir:
+        description: Folder of What's New notes (the hub only). Empty to skip.
+        type: string
+        default: ""
+
+env:
+  BASE: ${{ inputs.base }}
+  INITIAL_VERSION: ${{ inputs.initial-version }}
+  WHATS_NEW_DIR: ${{ inputs.whats-new-dir }}
+  TOOLS: ${{ github.workspace }}/.release-tools
+
+jobs:
+  # A pull request into `base` needs exactly one release label; only `base` may go into `release`.
+  labels:
+    if: github.event_name == 'pull_request' && github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: PrimarisPlatform/.github
+          ref: main
+          path: .release-tools
+          sparse-checkout: scripts
+      - run: python3 "$TOOLS/scripts/release.py" check
+
+  # Opens or updates the release pull request after a merge into `base`, or a label change on a
+  # pull request already merged into it.
+  sync:
+    if: >-
+      (github.event_name == 'push' && github.ref == format('refs/heads/{0}', inputs.base))
+      || github.event_name == 'workflow_dispatch'
+      || (github.event_name == 'pull_request'
+          && github.event.pull_request.merged
+          && github.event.pull_request.base.ref == inputs.base
+          && (github.event.action == 'labeled' || github.event.action == 'unlabeled'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    concurrency:
+      group: release-${{ github.repository }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.base }}
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          repository: PrimarisPlatform/.github
+          ref: main
+          path: .release-tools
+          sparse-checkout: scripts
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 "$TOOLS/scripts/release.py" sync
+
+  # The release pull request was merged: What's New date, tag, GitHub Release, back-merge into `base`.
+  publish:
+    if: >-
+      github.event_name == 'pull_request'
+      && github.event.action == 'closed'
+      && github.event.pull_request.merged
+      && github.event.pull_request.base.ref == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+    concurrency:
+      group: release-${{ github.repository }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: release
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          repository: PrimarisPlatform/.github
+          ref: main
+          path: .release-tools
+          sparse-checkout: scripts
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: python3 "$TOOLS/scripts/release.py" publish
