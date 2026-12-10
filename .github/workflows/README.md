@@ -68,7 +68,9 @@ The repo also needs:
 - the four `release:` labels;
 - **Settings → Actions → General → Workflow permissions → Allow GitHub Actions to create and approve
   pull requests**, or the release pull request cannot be opened.
-- For `@claude notes`: an `ANTHROPIC_API_KEY` organization secret available to the repo. Each
+- For `@claude notes`: an `ANTHROPIC_API_KEY` **repository** secret (Settings → Secrets and variables
+  → Actions; on GitHub Free, organization secrets don't reach private repos). Set it in every repo,
+  e.g. `gh secret set ANTHROPIC_API_KEY -R PrimarisPlatform/<repo> < key.txt`. Each
   `@claude notes` is one billed Claude Code run; nothing else calls the API.
 
 Inputs: `base` (default `main`), `initial-version` (default `1.5.0`: the lowest version released), `whats-new-dir` (default

@@ -131,7 +131,7 @@ jobs:
         run: |
           base=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" -q .base.ref)
           if [ "$base" != "release" ]; then echo "::notice ::#$PR_NUMBER is not the release pull request: nothing to do."; exit 1; fi
-          if [ "$HAS_KEY" != "true" ]; then echo "::error ::Add ANTHROPIC_API_KEY as an organization secret (and pass secrets: inherit)."; exit 1; fi
+          if [ "$HAS_KEY" != "true" ]; then echo "::error ::Add ANTHROPIC_API_KEY as a repository Actions secret (org secrets do not reach private repos on GitHub Free), and pass secrets: inherit."; exit 1; fi
           gh api -X POST "repos/$GITHUB_REPOSITORY/issues/comments/${{ github.event.comment.id }}/reactions" -f content=eyes > /dev/null
           echo "TITLE=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" -q .title)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
