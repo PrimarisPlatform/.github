@@ -1,7 +1,9 @@
 # Release workflow
 
 `release.yml` here is a reusable workflow every Primaris app repo calls. Each repo has its own
-version, as `vX.Y.Z` git tags; the first release of a repo is **v1.5.0**.
+version, as `vX.Y.Z` git tags. Versions up to v1.4.2 were tagged from the old version branches
+(each tag points at the branch's last commit); the workflow's first release in every repo is
+**v1.5.0**, whatever the label, and it bumps normally from there.
 
 ## How a change ships
 
@@ -54,7 +56,7 @@ The repo also needs:
 - **Settings → Actions → General → Workflow permissions → Allow GitHub Actions to create and approve
   pull requests**, or the release pull request cannot be opened.
 
-Inputs: `base` (default `main`), `initial-version` (default `1.5.0`), `whats-new-dir` (default
+Inputs: `base` (default `main`), `initial-version` (default `1.5.0`: the lowest version released), `whats-new-dir` (default
 empty). The logic is `scripts/release.py`; `python3 scripts/release.py sync` with `DRY_RUN=1`,
 `GITHUB_REPOSITORY` and `BASE` set, run inside a clone, prints what it would write.
 

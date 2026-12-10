@@ -6,7 +6,7 @@
     release.py publish   after the release pull request merged: What's New, tag, GitHub Release,
                          back-merge release -> BASE
 
-Environment: BASE (main), INITIAL_VERSION (1.5.0), WHATS_NEW_DIR (optional), GITHUB_REPOSITORY,
+Environment: BASE (main), INITIAL_VERSION (1.5.0, the lowest version the workflow releases), WHATS_NEW_DIR (optional), GITHUB_REPOSITORY,
 GH_TOKEN; `check` reads GITHUB_EVENT_PATH, `publish` reads PR_TITLE and PR_BODY.
 DRY_RUN=1 prints what `sync` would write instead of writing it (for trying it locally).
 """
@@ -165,6 +165,10 @@ def sync() -> None:
         return
 
     version = INITIAL if previous is None else bumped(previous, level)
+    # Versions before this workflow were tagged from the old version branches (up to v1.4.2): the
+    # workflow's first release in a repo is never below INITIAL, whatever the label.
+    if parse(version) < parse(INITIAL):  # type: ignore[operator]
+        version = INITIAL
     title = f"Release {version}"
     new_block = block(version, level, previous, prs)
 

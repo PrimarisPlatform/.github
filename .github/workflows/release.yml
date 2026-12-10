@@ -10,7 +10,7 @@ on:
         type: string
         default: main
       initial-version:
-        description: Version of a repo's first release, used while it has no vX.Y.Z tag yet.
+        description: Lowest version the workflow releases (its first release in a repo, even after older tags).
         type: string
         default: 1.5.0
       whats-new-dir:
